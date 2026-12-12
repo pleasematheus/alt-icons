@@ -77,6 +77,8 @@ Cleanup failure does not turn a completed icon change into an error.
 - The runtime icon change works on Windows. The crate still builds on other
   platforms, where `init()` is a no-op and `set_icon()` returns
   `Error::UnsupportedPlatform`.
+- Resource cleanup during a swap preserves all 65,535 image IDs when the new icon
+  uses the full range.
 - The executable's directory must be writable by the application. The crate does
   not copy the executable elsewhere or request elevation.
 - Rewriting the executable changes its hash and invalidates any Authenticode

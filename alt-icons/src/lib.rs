@@ -40,6 +40,10 @@ pub mod build;
 #[cfg(windows)]
 mod ico;
 #[cfg(windows)]
+mod ico_layout;
+#[cfg(windows)]
+mod resource_name;
+#[cfg(windows)]
 mod resources;
 #[cfg(windows)]
 mod swap;

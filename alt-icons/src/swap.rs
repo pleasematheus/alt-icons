@@ -15,8 +15,9 @@ use std::sync::{
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 
-use crate::ico;
-use crate::resources::{self, Update, FIRST_ICON_ID};
+use crate::ico::{self, FIRST_ICON_ID};
+use crate::ico_layout::resource_id;
+use crate::resources::{self, Update};
 use crate::win::{self, SwapLock};
 use crate::{Error, Icon, Options};
 
@@ -156,7 +157,7 @@ fn write_resources(
 ) -> Result<(), Error> {
     let mut update = Update::begin(staging)?;
     for (index, image) in images.iter().enumerate() {
-        update.set_icon_image(FIRST_ICON_ID + index as u16, image.data)?;
+        update.set_icon_image(resource_id(FIRST_ICON_ID, index as u16), image.data)?;
     }
     for id in stale {
         update.remove_icon_image(*id)?;
@@ -206,11 +207,7 @@ fn stale_icon_ids(exe: &Path, keeping: usize) -> Result<Vec<u16>, Error> {
     let Some(group) = resources::read_group(exe)? else {
         return Ok(Vec::new());
     };
-    let highest_kept = FIRST_ICON_ID + keeping as u16;
-    Ok(ico::referenced_ids(&group)
-        .into_iter()
-        .filter(|id| *id >= highest_kept)
-        .collect())
+    Ok(ico::stale_ids(&group, keeping))
 }
 
 fn ensure_writable(dir: &Path) -> Result<(), Error> {

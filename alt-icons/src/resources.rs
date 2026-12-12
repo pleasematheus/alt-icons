@@ -16,6 +16,8 @@ use windows_sys::Win32::System::LibraryLoader::{
     LockResource, SizeofResource, UpdateResourceW, LOAD_LIBRARY_AS_DATAFILE,
 };
 
+use crate::ico_layout::resource_size_is_valid;
+use crate::resource_name::int_resource;
 use crate::win::{last_error, Wide};
 use crate::Error;
 
@@ -28,9 +30,6 @@ pub const RT_GROUP_ICON: u16 = 14;
 /// about which one the shell picks.
 pub const GROUP_ID: u16 = 1;
 
-/// `RT_ICON` ids are handed out from here, one per image in the `.ico`.
-pub const FIRST_ICON_ID: u16 = 1;
-
 /// Neutral language, matching the `LANGUAGE 0, 0` the build script writes. Keeping
 /// both sides on one language means an update always replaces the baked resource
 /// instead of sitting beside it as a second translation.
@@ -38,11 +37,6 @@ pub const LANGUAGE: u16 = 0;
 
 /// Name of the resource holding which icon is currently active.
 pub const STATE_NAME: &str = "ALT_ICONS_STATE";
-
-/// A resource type or name that is a plain integer rather than a string.
-fn int_resource(id: u16) -> *const u16 {
-    id as usize as *const u16
-}
 
 /// Reads one resource out of a PE file on disk.
 ///
@@ -81,7 +75,7 @@ fn read(path: &Path, kind: u16, name: ResourceName) -> Result<Option<Vec<u8>>, E
             } else {
                 LockResource(handle) as *const u8
             };
-            if handle.is_null() || data.is_null() || size == 0 || size > isize::MAX as usize {
+            if handle.is_null() || data.is_null() || !resource_size_is_valid(size) {
                 None
             } else {
                 Some(std::slice::from_raw_parts(data, size).to_vec())
