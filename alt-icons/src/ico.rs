@@ -6,11 +6,14 @@
 //! `GRPICONDIRENTRY` in a binary ends with a 2-byte `RT_ICON` resource id. Building
 //! one from the other is the whole job here.
 
+use crate::ico_layout::{
+    decode_le_u16, decode_le_u32, file_entry_offset, group_entry_offset, image_end, resource_id,
+    FILE_HEADER_LEN, GROUP_ENTRY_LEN,
+};
 use crate::Error;
 
-const FILE_HEADER_LEN: usize = 6;
-const FILE_ENTRY_LEN: usize = 16;
-const GROUP_ENTRY_LEN: usize = 14;
+/// `RT_ICON` ids are handed out from here, one per image in the `.ico`.
+pub(crate) const FIRST_ICON_ID: u16 = 1;
 
 /// One image inside an icon file, borrowed from the caller's bytes.
 pub struct Image<'a> {
@@ -39,30 +42,27 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Image<'_>>, Error> {
         return Err(Error::MalformedIcon("not an icon (type is not 1)"));
     }
 
-    let count = u16(bytes, 4) as usize;
+    let count = u16(bytes, 4);
     if count == 0 {
         return Err(Error::MalformedIcon("contains no images"));
     }
 
-    let directory_end = FILE_HEADER_LEN
-        .checked_add(count.checked_mul(FILE_ENTRY_LEN).ok_or(TOO_MANY)?)
-        .ok_or(TOO_MANY)?;
+    let directory_end = file_entry_offset(count);
     if bytes.len() < directory_end {
         return Err(Error::MalformedIcon("directory is truncated"));
     }
 
-    let mut images = Vec::with_capacity(count);
+    let mut images = Vec::with_capacity(usize::from(count));
     for index in 0..count {
-        let at = FILE_HEADER_LEN + index * FILE_ENTRY_LEN;
-        let size = u32(bytes, at + 8) as usize;
-        let offset = u32(bytes, at + 12) as usize;
+        let at = file_entry_offset(index);
+        let size = u32(bytes, at + 8);
+        let offset = u32(bytes, at + 12);
 
         if size == 0 {
             return Err(Error::MalformedIcon("an image is empty"));
         }
-        let end = offset
-            .checked_add(size)
-            .ok_or(Error::MalformedIcon("an image offset overflows"))?;
+        let end = usize::try_from(image_end(offset, size))
+            .map_err(|_| Error::MalformedIcon("an image offset overflows"))?;
         if end > bytes.len() {
             return Err(Error::MalformedIcon(
                 "an image runs past the end of the file",
@@ -76,13 +76,11 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Image<'_>>, Error> {
             reserved: bytes[at + 3],
             planes: u16(bytes, at + 4),
             bpp: u16(bytes, at + 6),
-            data: &bytes[offset..end],
+            data: &bytes[offset as usize..end],
         });
     }
     Ok(images)
 }
-
-const TOO_MANY: Error = Error::MalformedIcon("declares more images than can fit");
 
 /// Builds the `RT_GROUP_ICON` payload for `images`, where image `i` will be stored
 /// as `RT_ICON` resource `first_id + i`.
@@ -100,23 +98,20 @@ pub fn group_directory(images: &[Image<'_>], first_id: u16) -> Vec<u8> {
         out.extend_from_slice(&image.planes.to_le_bytes());
         out.extend_from_slice(&image.bpp.to_le_bytes());
         out.extend_from_slice(&(image.data.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(first_id + index as u16).to_le_bytes());
+        out.extend_from_slice(&resource_id(first_id, index as u16).to_le_bytes());
     }
     out
 }
 
 /// Reads back the `RT_ICON` ids a group directory refers to.
-///
-/// Used before a swap to find which icon resources the binary is currently using, so
-/// the ones the new set does not reuse can be deleted instead of accumulating.
 pub fn referenced_ids(group: &[u8]) -> Vec<u16> {
     if group.len() < FILE_HEADER_LEN {
         return Vec::new();
     }
-    let count = u16(group, 4) as usize;
-    let mut ids = Vec::with_capacity(count);
+    let count = u16(group, 4);
+    let mut ids = Vec::with_capacity(usize::from(count));
     for index in 0..count {
-        let at = FILE_HEADER_LEN + index * GROUP_ENTRY_LEN;
+        let at = group_entry_offset(index);
         if at + GROUP_ENTRY_LEN > group.len() {
             break;
         }
@@ -125,13 +120,27 @@ pub fn referenced_ids(group: &[u8]) -> Vec<u16> {
     ids
 }
 
+/// Selects the old group IDs that the new icon does not reuse.
+pub(crate) fn stale_ids(group: &[u8], keeping: usize) -> Vec<u16> {
+    // The exclusive limit can reach 65,536 when the new icon uses every ID.
+    let first_unused = usize::from(FIRST_ICON_ID) + keeping;
+    referenced_ids(group)
+        .into_iter()
+        .filter(|id| usize::from(*id) >= first_unused)
+        .collect()
+}
+
 fn u16(bytes: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([bytes[at], bytes[at + 1]])
+    decode_le_u16(bytes[at], bytes[at + 1])
 }
 
 fn u32(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+    decode_le_u32(u16(bytes, at), u16(bytes, at + 2))
 }
+
+#[cfg(test)]
+#[path = "ico/stale_ids_test.rs"]
+mod stale_ids_test;
 
 #[cfg(test)]
 mod tests {

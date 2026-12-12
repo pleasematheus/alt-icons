@@ -50,6 +50,12 @@ Windows PowerShell helper waits for the application to exit and deletes the park
 `.old` file. No restart of the application is required. If another instance still
 uses the old image, cleanup waits for other instances at the executable's path too.
 
+## Changes in 1.2.10
+
+Resource cleanup preserves all 65,535 image IDs when the new icon uses the full
+range. The regression test also checks that reducing the image count to 65,534
+selects only the last ID for removal. [Experiment results](experiments/ico-layout/README.md)
+
 ## Cleanup options
 
 `init()` enables automatic cleanup. To preserve the renamed executables, use this
